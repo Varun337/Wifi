@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#071311">
+    <meta name="description" content="A visual Wi-Fi and Bluetooth signal radar with an online demo and local scanning mode.">
+    <title>Wi-Fi &amp; Bluetooth Radar</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="page-header">
+            <div class="brand-mark" aria-hidden="true">R</div>
+            <div>
+                <p class="eyebrow">WIRELESS SIGNAL VISUALIZER</p>
+                <h1>SOPHIA <span>RADAR</span></h1>
+                <p class="subtitle">A live-inspired view of nearby Wi-Fi networks and Bluetooth devices.</p>
+            </div>
+        </header>
+
+        {% if radar_mode == "demo" %}
+        <aside class="mode-banner demo-banner" role="status">
+            <span class="status-dot"></span>
+            <span><strong>Interactive demo</strong> — sample devices are shown; no radio scan is running.</span>
+        </aside>
+        {% else %}
+        <aside class="mode-banner live-banner" role="status">
+            <span class="status-dot"></span>
+            <span><strong>Local scan</strong> - this app scans the computer running it, not visitors' devices.</span>
+        </aside>
+        {% endif %}
+
+        <section class="dashboard" aria-label="Wireless radar dashboard">
+            <section class="radar-panel">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow">SCANNING AREA</p>
+                        <h2>Nearby signals</h2>
+                    </div>
+                    <span id="scan-status" class="scan-status" aria-live="polite">Loading signals…</span>
+                </div>
+                <div class="radar-wrap">
+                    <canvas id="radar" width="640" height="640" role="img"
+                            aria-label="Radar plot of detected Wi-Fi and Bluetooth devices">
+                        Your browser does not support the radar canvas.
+                    </canvas>
+                    <div class="radar-center" aria-hidden="true"><span></span></div>
+                </div>
+                <div class="legend" aria-label="Device type legend">
+                    <span><i class="legend-dot wifi-dot"></i>Wi-Fi</span>
+                    <span><i class="legend-dot bluetooth-dot"></i>Bluetooth</span>
+                    <span class="range-note">Rings show approximate range</span>
+                </div>
+            </section>
+
+            <aside class="device-panel">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow">DETECTED</p>
+                        <h2>Device list</h2>
+                    </div>
+                    <span id="total-count" class="count-pill">0</span>
+                </div>
+                <div class="type-counts">
+                    <div class="type-count">
+                        <span class="count-label"><i class="legend-dot wifi-dot"></i>Wi-Fi</span>
+                        <strong id="wifi-count">0</strong>
+                    </div>
+                    <div class="type-count">
+                        <span class="count-label"><i class="legend-dot bluetooth-dot"></i>Bluetooth</span>
+                        <strong id="bluetooth-count">0</strong>
+                    </div>
+                </div>
+                <div id="device-list" class="device-list" aria-live="polite">
+                    <p class="empty-state">Waiting for the first scan…</p>
+                </div>
+                <p class="disclaimer">Signal-based range is only an estimate and can vary with walls, hardware, and interference.</p>
+            </aside>
+        </section>
+
+        <footer class="page-footer">
+            <span>Updates automatically every few seconds</span>
+            <span>Demo data is illustrative, not a real-world scan</span>
+        </footer>
+    </main>
+
+    <script>
+        const canvas = document.getElementById("radar");
+        const ctx = canvas.getContext("2d");
+        const center = canvas.width / 2;
+        const maxRadius = center - 34;
+        const maxDistance = 100;
+        const colors = {
+            wifi: "#83f29b",
+            bluetooth: "#74c7ff"
+        };
+
+        function drawGrid() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.strokeStyle = "rgba(131, 242, 155, 0.18)";
+            ctx.lineWidth = 1;
+
+            for (let ring = 1; ring <= 4; ring += 1) {
+                const radius = maxRadius * ring / 4;
+                ctx.beginPath();
+                ctx.arc(center, center, radius, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fillStyle = "rgba(178, 205, 190, 0.7)";
+                ctx.font = "11px system-ui, sans-serif";
+                ctx.fillText(`${ring * 25} m`, center + 6, center - radius + 14);
+            }
+
+            ctx.beginPath();
+            ctx.moveTo(center - maxRadius, center);
+            ctx.lineTo(center + maxRadius, center);
+            ctx.moveTo(center, center - maxRadius);
+            ctx.lineTo(center, center + maxRadius);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(center, center);
+            ctx.arc(center, center, maxRadius, -Math.PI / 2, 0);
+            ctx.closePath();
+            ctx.fillStyle = "rgba(131, 242, 155, 0.035)";
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawDevices(devices) {
+            devices.forEach((device) => {
+                const distance = Number.isFinite(Number(device.distance))
+                    ? Math.max(0, Number(device.distance))
+                    : 0;
+                const angle = (Number(device.angle) || 0) * Math.PI / 180;
+                const radius = Math.max(12, Math.min(distance, maxDistance) / maxDistance * maxRadius);
+                const x = center + radius * Math.cos(angle);
+                const y = center + radius * Math.sin(angle);
+                const color = colors[device.type] || colors.wifi;
+
+                ctx.save();
+                ctx.shadowColor = color;
+                ctx.shadowBlur = 14;
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(x, y, 5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                ctx.fillStyle = "#eef5ef";
+                ctx.font = "12px system-ui, sans-serif";
+                ctx.textBaseline = "middle";
+                const labelX = x > center ? x - 10 : x + 10;
+                ctx.textAlign = x > center ? "right" : "left";
+                ctx.fillText(device.name || "Unknown device", labelX, y - 10, 170);
+            });
+        }
+
+        function renderDeviceList(devices) {
+            const list = document.getElementById("device-list");
+            list.replaceChildren();
+
+            if (devices.length === 0) {
+                const empty = document.createElement("p");
+                empty.className = "empty-state";
+                empty.textContent = "No devices detected yet. The list refreshes automatically.";
+                list.append(empty);
+                return;
+            }
+
+            devices.forEach((device) => {
+                const row = document.createElement("article");
+                row.className = "device-row";
+
+                const marker = document.createElement("i");
+                marker.className = `legend-dot ${device.type === "bluetooth" ? "bluetooth-dot" : "wifi-dot"}`;
+
+                const details = document.createElement("div");
+                details.className = "device-details";
+                const name = document.createElement("strong");
+                name.textContent = device.name || "Unknown device";
+                const type = document.createElement("span");
+                type.textContent = device.type === "bluetooth" ? "Bluetooth" : "Wi-Fi";
+                details.append(name, type);
+
+                const distance = document.createElement("span");
+                distance.className = "device-distance";
+                distance.textContent = `${Math.round(Number(device.distance) || 0)} m`;
+
+                row.append(marker, details, distance);
+                list.append(row);
+            });
+        }
+
+        async function updateRadar() {
+            const status = document.getElementById("scan-status");
+            try {
+                const response = await fetch("/get_devices", { cache: "no-store" });
+                if (!response.ok) {
+                    throw new Error(`Request failed (${response.status})`);
+                }
+
+                const devices = await response.json();
+                drawGrid();
+                drawDevices(devices);
+                renderDeviceList(devices);
+
+                const wifiCount = devices.filter((device) => device.type === "wifi").length;
+                const bluetoothCount = devices.filter((device) => device.type === "bluetooth").length;
+                document.getElementById("wifi-count").textContent = wifiCount;
+                document.getElementById("bluetooth-count").textContent = bluetoothCount;
+                document.getElementById("total-count").textContent = devices.length;
+                status.textContent = devices.length
+                    ? `Updated ${new Date().toLocaleTimeString()}`
+                    : "No signals detected";
+            } catch (error) {
+                status.textContent = "Unable to load scan results";
+                console.error("Could not update radar:", error);
+            }
+        }
+
+        updateRadar();
+        window.setInterval(updateRadar, 3000);
+    </script>
+</body>
+</html>
